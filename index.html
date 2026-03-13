@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>贪吃蛇游戏 - Snake Game</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            font-family: 'Arial', sans-serif;
+        }
+
+        .game-container {
+            text-align: center;
+            background: rgba(255, 255, 255, 0.1);
+            padding: 30px;
+            border-radius: 20px;
+            box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.37);
+            backdrop-filter: blur(4px);
+            border: 1px solid rgba(255, 255, 255, 0.18);
+        }
+
+        h1 {
+            color: white;
+            margin-bottom: 20px;
+            font-size: 48px;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.3);
+        }
+
+        #gameCanvas {
+            border: 3px solid white;
+            border-radius: 10px;
+            background-color: #000;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.5);
+        }
+
+        .score-board {
+            margin-top: 20px;
+            color: white;
+            font-size: 24px;
+            font-weight: bold;
+            text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.5);
+        }
+
+        .controls {
+            margin-top: 20px;
+            color: white;
+            font-size: 16px;
+        }
+
+        .controls p {
+            margin: 5px 0;
+        }
+
+        .game-over-screen, .start-screen {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.9);
+            color: white;
+            padding: 40px;
+            border-radius: 15px;
+            text-align: center;
+            display: none;
+            z-index: 10;
+        }
+
+        .game-over-screen h2, .start-screen h2 {
+            font-size: 60px;
+            margin-bottom: 20px;
+            color: #ff4444;
+        }
+
+        .start-screen h2 {
+            color: #00ff00;
+            animation: rotate 3s linear infinite;
+        }
+
+        @keyframes rotate {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+
+        .game-over-screen p, .start-screen p {
+            font-size: 20px;
+            margin: 10px 0;
+        }
+
+        button {
+            margin-top: 20px;
+            padding: 15px 40px;
+            font-size: 20px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: transform 0.2s;
+        }
+
+        button:hover {
+            transform: scale(1.1);
+        }
+
+        button:active {
+            transform: scale(0.95);
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <h1>🐍 贪吃蛇游戏</h1>
+        <canvas id="gameCanvas" width="800" height="500"></canvas>
+        <div class="score-board">
+            得分: <span id="score">0</span>
+        </div>
+        <div class="controls">
+            <p>⌨️ 使用方向键控制蛇的移动</p>
+            <p>🎯 吃到红色苹果得分</p>
+            <p>⚠️ 不要撞墙或撞到自己</p>
+            <p>ESC - 退出游戏</p>
+        </div>
+    </div>
+
+    <div class="start-screen" id="startScreen">
+        <h2>Snake!</h2>
+        <p>按任意键开始游戏</p>
+    </div>
+
+    <div class="game-over-screen" id="gameOverScreen">
+        <h2>Game Over</h2>
+        <p>最终得分: <span id="finalScore">0</span></p>
+        <button onclick="restartGame()">再玩一次</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreElement = document.getElementById('score');
+        const finalScoreElement = document.getElementById('finalScore');
+        const startScreen = document.getElementById('startScreen');
+        const gameOverScreen = document.getElementById('gameOverScreen');
+
+        // Game constants
+        const CELL_SIZE = 20;
+        const CELL_W = canvas.width / CELL_SIZE;
+        const CELL_H = canvas.height / CELL_SIZE;
+        const SNAKE_SPEED = 9;
+
+        // Colors
+        const COLORS = {
+            bg: '#000000',
+            grid: '#282828',
+            snakeOuter: '#009B00',
+            snakeInner: '#00FF00',
+            apple: '#FF0000',
+            text: '#FFFFFF'
+        };
+
+        // Game state
+        let snake = [];
+        let direction = 'RIGHT';
+        let apple = {};
+        let score = 0;
+        let gameLoop = null;
+        let gameStarted = false;
+
+        // Initialize game
+        function init() {
+            // Create snake
+            const startX = Math.floor(CELL_W / 2);
+            const startY = Math.floor(CELL_H / 2);
+            snake = [
+                { x: startX, y: startY },
+                { x: startX - 1, y: startY },
+                { x: startX - 2, y: startY }
+            ];
+            direction = 'RIGHT';
+            score = 0;
+            scoreElement.textContent = score;
+
+            // Place apple
+            placeApple();
+
+            // Show start screen
+            startScreen.style.display = 'block';
+            gameStarted = false;
+        }
+
+        function placeApple() {
+            apple = {
+                x: Math.floor(Math.random() * CELL_W),
+                y: Math.floor(Math.random() * CELL_H)
+            };
+        }
+
+        function drawGrid() {
+            ctx.strokeStyle = COLORS.grid;
+            ctx.lineWidth = 1;
+
+            // Vertical lines
+            for (let x = 0; x <= canvas.width; x += CELL_SIZE) {
+                ctx.beginPath();
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x, canvas.height);
+                ctx.stroke();
+            }
+
+            // Horizontal lines
+            for (let y = 0; y <= canvas.height; y += CELL_SIZE) {
+                ctx.beginPath();
+                ctx.moveTo(0, y);
+                ctx.lineTo(canvas.width, y);
+                ctx.stroke();
+            }
+        }
+
+        function drawSnake() {
+            snake.forEach(segment => {
+                const x = segment.x * CELL_SIZE;
+                const y = segment.y * CELL_SIZE;
+
+                // Outer segment
+                ctx.fillStyle = COLORS.snakeOuter;
+                ctx.fillRect(x, y, CELL_SIZE, CELL_SIZE);
+
+                // Inner segment
+                ctx.fillStyle = COLORS.snakeInner;
+                ctx.fillRect(x + 4, y + 4, CELL_SIZE - 8, CELL_SIZE - 8);
+            });
+        }
+
+        function drawApple() {
+            const x = apple.x * CELL_SIZE;
+            const y = apple.y * CELL_SIZE;
+            ctx.fillStyle = COLORS.apple;
+            ctx.fillRect(x, y, CELL_SIZE, CELL_SIZE);
+        }
+
+        function moveSnake() {
+            const head = { ...snake[0] };
+
+            switch (direction) {
+                case 'UP':
+                    head.y -= 1;
+                    break;
+                case 'DOWN':
+                    head.y += 1;
+                    break;
+                case 'LEFT':
+                    head.x -= 1;
+                    break;
+                case 'RIGHT':
+                    head.x += 1;
+                    break;
+            }
+
+            snake.unshift(head);
+
+            // Check if snake ate apple
+            if (head.x === apple.x && head.y === apple.y) {
+                score++;
+                scoreElement.textContent = score;
+                placeApple();
+            } else {
+                snake.pop();
+            }
+        }
+
+        function checkCollision() {
+            const head = snake[0];
+
+            // Check wall collision
+            if (head.x < 0 || head.x >= CELL_W || head.y < 0 || head.y >= CELL_H) {
+                return true;
+            }
+
+            // Check self collision
+            for (let i = 1; i < snake.length; i++) {
+                if (head.x === snake[i].x && head.y === snake[i].y) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        function gameOver() {
+            clearInterval(gameLoop);
+            finalScoreElement.textContent = score;
+            gameOverScreen.style.display = 'block';
+        }
+
+        function draw() {
+            // Clear canvas
+            ctx.fillStyle = COLORS.bg;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Draw grid
+            drawGrid();
+
+            // Draw game elements
+            drawApple();
+            drawSnake();
+        }
+
+        function update() {
+            moveSnake();
+
+            if (checkCollision()) {
+                gameOver();
+                return;
+            }
+
+            draw();
+        }
+
+        function startGame() {
+            if (gameStarted) return;
+
+            startScreen.style.display = 'none';
+            gameOverScreen.style.display = 'none';
+            gameStarted = true;
+
+            gameLoop = setInterval(update, 1000 / SNAKE_SPEED);
+        }
+
+        function restartGame() {
+            gameOverScreen.style.display = 'none';
+            init();
+        }
+
+        // Keyboard controls
+        document.addEventListener('keydown', (e) => {
+            if (!gameStarted && startScreen.style.display === 'block') {
+                startGame();
+                return;
+            }
+
+            if (!gameStarted) return;
+
+            switch (e.key) {
+                case 'ArrowUp':
+                    if (direction !== 'DOWN') direction = 'UP';
+                    e.preventDefault();
+                    break;
+                case 'ArrowDown':
+                    if (direction !== 'UP') direction = 'DOWN';
+                    e.preventDefault();
+                    break;
+                case 'ArrowLeft':
+                    if (direction !== 'RIGHT') direction = 'LEFT';
+                    e.preventDefault();
+                    break;
+                case 'ArrowRight':
+                    if (direction !== 'LEFT') direction = 'RIGHT';
+                    e.preventDefault();
+                    break;
+                case 'Escape':
+                    if (gameLoop) {
+                        clearInterval(gameLoop);
+                        init();
+                    }
+                    break;
+            }
+        });
+
+        // Handle game over screen key press
+        document.addEventListener('keydown', (e) => {
+            if (gameOverScreen.style.display === 'block') {
+                restartGame();
+            }
+        });
+
+        // Initialize game on load
+        init();
+        draw();
+    </script>
+</body>
+</html>
